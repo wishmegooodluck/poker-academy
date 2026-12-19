@@ -1,0 +1,17 @@
+{
+  "name": "扑克学院 · 26 课",
+  "short_name": "扑克学院",
+  "description": "从底池赔率到 GTO 的德州扑克系统入门课，含计算器、范围网格与间隔重复错题本。",
+  "lang": "zh-CN",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": [
+    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "./icon-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
