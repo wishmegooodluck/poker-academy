@@ -156,7 +156,7 @@ window.PA_CALCS = {
     result: '−20（应弃牌）'
   },
   evBreakEven: {
-    label: '0', title: '为什么 eq* = B / (P + 2B)',
+    label: '为什么？', title: '为什么 eq* = B / (P + 2B)',
     steps: [
       '令 EV = eq × (P + B) − (1 − eq) × B = 0',
       '展开：eqP + eqB − B + eqB = 0',
@@ -374,7 +374,7 @@ window.PA_CALCS = {
     result: 'SPR ≈ 17.7'
   },
   cbetSmall: {
-    label: '20% / 25% / 75%', title: '翻牌底池 6bb，c-bet 1/3 池（2bb）的三个数',
+    label: '1/3 池三数', title: '翻牌底池 6bb，c-bet 1/3 池（2bb）的三个数',
     steps: [
       'eq* = B / (P + 2B) = 2 / (6 + 4) = 2/10 = 20%',
       'alpha = B / (P + B) = 2 / (6 + 2) = 2/8 = 25%（对手的纯诈唬要 25% 弃牌率才回本）',
@@ -434,7 +434,7 @@ window.PA_CALCS = {
     result: '33.3%'
   },
   mixHalf: {
-    label: '25% / 3 : 1', title: '底池 100，下注 50 → 你的下注范围里该有多少诈唬',
+    label: '25%', title: '底池 100，下注 50 → 你的下注范围里该有多少诈唬',
     steps: [
       '对手拿抓诈唬牌时，面对你的下注需要赢率 eq* = B/(P+2B) = 50/200 = 25%',
       '抓诈唬牌只在你是诈唬时赢 → 你的下注范围里诈唬占比必须恰好是 25%',
