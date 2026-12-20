@@ -508,8 +508,8 @@
   function makeSprWidget() {
     var w = el('<div class="widget">' +
       '<div class="w-head"><div class="w-title">SPR 计算器</div></div>' +
-      '<div class="field"><label>有效筹码（bb）</label><input type="number" inputmode="decimal" min="0" value="100" data-s></div>' +
-      '<div class="field"><label>底池（bb）</label><input type="number" inputmode="decimal" min="0" value="6" data-p></div>' +
+      '<div class="field"><label>有效筹码（筹码）</label><input type="number" inputmode="decimal" min="0" value="200" data-s></div>' +
+      '<div class="field"><label>底池（筹码）</label><input type="number" inputmode="decimal" min="0" value="12" data-p></div>' +
       '<div class="out-grid"><div class="out"><small>SPR</small><b data-r>—</b></div><div class="out" style="display:flex;align-items:center"><small style="margin:0;color:var(--text-2);font-size:14px" data-note>—</small></div></div>' +
       '</div>');
     var S = $('[data-s]', w), P = $('[data-p]', w);
@@ -573,7 +573,7 @@
         '<div class="sim-table">' +
         '<div class="sim-row"><span class="sim-label">你的牌</span><span class="sim-cards">' + cardsHtml(st.hero || sim.hero) + '</span></div>' +
         (st.board ? '<div class="sim-row"><span class="sim-label">公共牌</span><span class="sim-cards">' + cardsHtml(st.board) + '</span></div>' : '') +
-        '<div class="sim-pot">底池 <b>' + esc(String(st.pot)) + 'bb</b></div>' +
+        (st.pot ? '<div class="sim-pot">底池 <b>' + esc(String(st.pot)) + ' 筹码</b></div>' : '') +
         '</div>' +
         '<div class="sim-opp">' + esc(st.opp) + '</div>' +
         '<div class="sim-opts"></div>' +
