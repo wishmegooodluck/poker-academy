@@ -187,10 +187,21 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.025em; line-height: 1.15; }
 .content strong { font-weight: 650; }
 .content code { font-family: var(--mono); font-size: 0.9em; background: var(--bg-2); padding: 1px 6px; border-radius: 6px; }
 .formula {
-  font-family: var(--mono); font-size: 15px; line-height: 1.7; white-space: pre-wrap;
+  font-family: var(--mono); font-size: clamp(13px, 3.5vw, 15px); line-height: 1.55;
   background: var(--bg-2); border-left: 3px solid var(--accent); border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  padding: 14px 16px; margin: 14px 0; overflow-x: auto;
+  padding: 12px 14px; margin: 14px 0;
+  display: flex; flex-direction: column; gap: 6px;
 }
+.f-line { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 1px; }
+.f-line + .f-line { margin-top: 0; }
+.f-gap { height: 2px; }
+.f-key { font-family: var(--font); font-size: 0.84em; font-weight: 650; color: var(--text-2); white-space: nowrap; }
+.f-expr { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
+.f-tail { color: var(--text-2); }
+.f-line.cont { padding-left: 4px; flex-wrap: nowrap; align-items: baseline; }
+.f-arrow { color: var(--accent-text); font-weight: 700; flex: none; }
+.f-body { flex: 1; min-width: 0; color: var(--text); overflow-wrap: break-word; }
+.f-body .calc { white-space: normal; }
 .note {
   background: var(--orange-soft); color: var(--text); border-radius: var(--radius-sm);
   padding: 12px 14px; font-size: 15px; margin: 14px 0;
@@ -388,3 +399,12 @@ table.tbl tr:first-child td { font-weight: 600; color: var(--text-2); font-size:
 .sim-sum-t { font-size: 14.5px; color: var(--text-2); margin-top: 4px; }
 .sim-sum-outro { font-size: 14px; color: var(--text); margin-top: 12px; text-align: left; background: var(--bg-2); padding: 12px 14px; border-radius: var(--radius-sm); }
 .sim-sum-act { margin-top: 14px; }
+
+/* ---------- 锚点滚动留出顶栏高度 ---------- */
+.formula, .widget, .q-card, .sim, .table-wrap, .content h3 { scroll-margin-top: 64px; }
+
+/* ---------- 多列表格：横向滑动，不被挤成一字一行 ---------- */
+.table-wrap.wide { -webkit-overflow-scrolling: touch; }
+.table-wrap.wide table.tbl { min-width: 560px; }
+.table-wrap.wide table.tbl td { white-space: normal; word-break: keep-all; }
+.table-wrap.wide::after { content: '← 左右滑动看全表 →'; display: block; font-size: 11px; color: var(--text-3); text-align: right; margin-top: 4px; }
