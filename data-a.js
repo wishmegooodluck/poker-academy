@@ -229,7 +229,7 @@ window.PA_MODULES = (window.PA_MODULES || []).concat([
         ["f", "EV(跟注) = eq × (P + B) − (1 − eq) × B\n         = eq × (P + 2B) − B"],
         ["p", "例：底池 100，对手下注 50，你有 30% 权益 → {{evExample}}。例：底池 200，下注 200，权益 30% → {{evNegative}}。"],
         ["h", "二、诈唬 EV（对手弃牌就赢，被抓就输）"],
-        ["f", "EV(诈唬) = fold% × P − (1 − fold%) × B\n令 EV = 0  →  fold% = B / (P + B) = alpha（{{bluffEV}}）"],
+        ["f", "EV(诈唬) = fold% × P − (1 − fold%) × B\n令 EV = 0\n→ fold% = B / (P + B) = alpha（{{bluffEV}}）"],
         ["p", "这就是后面的「alpha」：底池 100 下注 50 → 对手必须弃牌 ≥ {{alphaHalf}} 才划算；下注 100 → 必须弃牌 ≥ {{alphaPot}}。"],
         ["h", "三、决策树：三个数比大小"],
         ["ul", [
