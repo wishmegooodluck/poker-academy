@@ -19,7 +19,7 @@
   var state = loadState();
 
   function defaultState() {
-    return { v: 1, created: Date.now(), lessons: {}, quiz: {}, days: {}, last: null };
+    return { v: 1, created: Date.now(), lessons: {}, quiz: {}, days: {}, sims: {}, last: null };
   }
   function loadState() {
     try {
@@ -27,7 +27,7 @@
       if (!raw) return defaultState();
       var s = JSON.parse(raw);
       if (!s || typeof s !== 'object') return defaultState();
-      s.v = s.v || 1; s.lessons = s.lessons || {}; s.quiz = s.quiz || {}; s.days = s.days || {};
+      s.v = s.v || 1; s.lessons = s.lessons || {}; s.quiz = s.quiz || {}; s.days = s.days || {}; s.sims = s.sims || {};
       return s;
     } catch (e) { return defaultState(); }
   }
@@ -46,7 +46,56 @@
   function $$(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
   function el(html) { var d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstChild; }
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
-  function md(s) { return esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`(.+?)`/g, '<code>$1</code>'); }
+  function md(s) {
+    return esc(s)
+      .replace(/\{\{([A-Za-z0-9_]+)\}\}/g, function (m, id) {
+        var c = (window.PA_CALCS || {})[id];
+        if (!c) return '';
+        return '<span class="calc" role="button" tabindex="0" data-calc="' + id + '">' + esc(c.label) + '</span>';
+      })
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/`(.+?)`/g, '<code>$1</code>');
+  }
+
+  /* ---------------- calc sheet（点数字 → 弹出计算过程，默认隐藏） ---------------- */
+  var sheetEl = null;
+  function closeSheet() {
+    if (!sheetEl) return;
+    var s = sheetEl; sheetEl = null;
+    s.classList.remove('show');
+    setTimeout(function () { if (s.parentNode) s.parentNode.removeChild(s); }, 220);
+  }
+  function openCalc(id) {
+    var c = (window.PA_CALCS || {})[id];
+    if (!c) return;
+    closeSheet();
+    var steps = (c.steps || []).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('');
+    var s = el('<div class="sheet-wrap" role="dialog" aria-modal="true">' +
+      '<div class="sheet-bg" data-sheet-close></div>' +
+      '<div class="sheet">' +
+      '<div class="sheet-grip"></div>' +
+      '<div class="sheet-head"><div class="sheet-kicker">计算过程</div><button class="sheet-x" data-sheet-close aria-label="关闭">✕</button></div>' +
+      '<div class="sheet-title">' + esc(c.title || c.label) + '</div>' +
+      '<ol class="sheet-steps">' + steps + '</ol>' +
+      (c.result ? '<div class="sheet-result"><small>结果</small><b>' + esc(c.result) + '</b></div>' : '') +
+      '</div></div>');
+    document.body.appendChild(s);
+    sheetEl = s;
+    requestAnimationFrame(function () { s.classList.add('show'); });
+  }
+  function bindCalcSheets() {
+    document.addEventListener('click', function (e) {
+      var t = e.target && e.target.closest ? e.target.closest('[data-calc]') : null;
+      if (t) { e.preventDefault(); openCalc(t.getAttribute('data-calc')); return; }
+      if (e.target && e.target.closest && e.target.closest('[data-sheet-close]')) { e.preventDefault(); closeSheet(); }
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') closeSheet();
+      if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.classList && e.target.classList.contains('calc')) {
+        e.preventDefault(); openCalc(e.target.getAttribute('data-calc'));
+      }
+    });
+  }
   function pct(x, d) { return (x * 100).toFixed(d === undefined ? 1 : d) + '%'; }
   function num(x, d) { return Number(x).toFixed(d === undefined ? 1 : d); }
   function dayKey(d) {
@@ -112,7 +161,7 @@
       var t = b[0], v = b[1];
       if (t === 'p') html += '<p>' + md(v) + '</p>';
       else if (t === 'h') html += '<h3>' + md(v) + '</h3>';
-      else if (t === 'f') html += '<div class="formula">' + esc(v) + '</div>';
+      else if (t === 'f') html += '<div class="formula">' + md(v) + '</div>';
       else if (t === 'note') html += '<div class="note">' + md(v) + '</div>';
       else if (t === 'ul') html += '<ul>' + v.map(function (x) { return '<li>' + md(x) + '</li>'; }).join('') + '</ul>';
       else if (t === 'table') {
@@ -440,6 +489,103 @@
     return null;
   }
 
+  /* ---------------- 模拟牌局 ---------------- */
+  var SUITS = { s: '♠', h: '♥', d: '♦', c: '♣' };
+  function cardHtml(code) {
+    var r = code.charAt(0), s = code.charAt(1), red = (s === 'h' || s === 'd');
+    return '<span class="pcard' + (red ? ' red' : '') + '">' + r + '<i>' + (SUITS[s] || s) + '</i></span>';
+  }
+  function cardsHtml(str) {
+    return String(str || '').split(/\s+/).filter(Boolean).map(cardHtml).join('');
+  }
+  function simDone(lid) { return state.sims && state.sims[lid]; }
+  function simStats() {
+    var done = 0, total = 0;
+    for (var k in LESSONS) {
+      if ((window.PA_SIMS || {})[k]) { total++; if (state.sims && state.sims[k]) done++; }
+    }
+    return { done: done, total: total };
+  }
+
+  function mountSim(lesson) {
+    var sim = (window.PA_SIMS || {})[lesson.id];
+    if (!sim) return null;
+    var wrap = el('<div class="sim">' +
+      '<div class="sim-head"><div class="sim-kicker">实战 · 模拟牌局</div>' +
+      '<div class="sim-title">' + esc(sim.title) + '</div>' +
+      '<div class="sim-intro">' + esc(sim.intro) + '</div></div>' +
+      '<div data-sim-body></div></div>');
+    var body = $('[data-sim-body]', wrap);
+    var total = sim.steps.length;
+    var idx = 0, best = 0;
+
+    function renderStep() {
+      var st = sim.steps[idx];
+      var html = '<div class="sim-step">' +
+        '<div class="sim-meta"><span class="sim-street">' + esc(st.street) + '</span><span>第 ' + (idx + 1) + ' / ' + total + ' 步</span></div>' +
+        '<div class="sim-table">' +
+        '<div class="sim-row"><span class="sim-label">你的牌</span><span class="sim-cards">' + cardsHtml(st.hero || sim.hero) + '</span></div>' +
+        (st.board ? '<div class="sim-row"><span class="sim-label">公共牌</span><span class="sim-cards">' + cardsHtml(st.board) + '</span></div>' : '') +
+        '<div class="sim-pot">底池 <b>' + esc(String(st.pot)) + 'bb</b></div>' +
+        '</div>' +
+        '<div class="sim-opp">' + esc(st.opp) + '</div>' +
+        '<div class="sim-opts"></div>' +
+        '<div class="sim-fb"></div>' +
+        '</div>';
+      body.innerHTML = html;
+      var optsBox = $('.sim-opts', body), fb = $('.sim-fb', body), locked = false;
+      st.opts.forEach(function (o, i) {
+        var b = el('<button class="sim-opt" data-i="' + i + '">' + esc(o.t) + '</button>');
+        b.addEventListener('click', function () {
+          if (locked) return;
+          locked = true;
+          var ok = o.ok === 3 ? 2 : o.ok; // 兼容
+          if (ok === 2) best++;
+          $$('.sim-opt', optsBox).forEach(function (x, j) {
+            var oo = st.opts[j];
+            if (j === i) x.classList.add(oo.ok === 2 ? 'best' : (oo.ok === 1 ? 'warn' : 'bad'));
+            else if (oo.ok === 2) x.classList.add('reveal');
+            else x.classList.add('dimmed');
+            x.disabled = true;
+          });
+          var cls = o.ok === 2 ? 'good' : (o.ok === 1 ? 'mid' : 'bad');
+          var label = o.ok === 2 ? '✓ 最佳选择' : (o.ok === 1 ? '△ 可以，但不是最佳' : '✗ 这一步不对');
+          var isLast = idx === total - 1;
+          fb.innerHTML = '<div class="sim-verdict ' + cls + '"><div class="sim-vt">' + label + '</div>' +
+            '<div class="sim-why">' + md(o.why) + '</div>' +
+            (isLast ? '' : '<button class="btn primary sm" data-sim-next>下一步 →</button>') + '</div>';
+          var nb = $('[data-sim-next]', fb);
+          if (nb) nb.addEventListener('click', function () { idx++; renderStep(); });
+          if (isLast) {
+            // 记录完成成绩（取历史最好）
+            var prev = (state.sims && state.sims[lesson.id]) || null;
+            var rec = { best: Math.max(best, prev ? prev.best : 0), total: total, at: Date.now() };
+            state.sims = state.sims || {};
+            state.sims[lesson.id] = rec;
+            save();
+            setTimeout(function () { showSummary(); }, 400);
+          }
+        });
+        optsBox.appendChild(b);
+      });
+    }
+
+    function showSummary() {
+      var html = '<div class="sim-summary">' +
+        '<div class="sim-sum-k">模拟牌局完成</div>' +
+        '<div class="sim-sum-n">' + best + ' <span>/ ' + total + ' 步最佳</span></div>' +
+        '<div class="sim-sum-t">' + (best === total ? '完美！每一步都选对了。' : '回顾上面每一步的“为什么”，有错就再打一遍。') + '</div>' +
+        '<div class="sim-sum-outro">' + esc(sim.outro || '') + '</div>' +
+        '<div class="sim-sum-act"><button class="btn sm" data-sim-retry>再打一遍</button></div>' +
+        '</div>';
+      body.innerHTML = html;
+      var rb = $('[data-sim-retry]', body);
+      if (rb) rb.addEventListener('click', function () { idx = 0; best = 0; renderStep(); });
+    }
+    renderStep();
+    return wrap;
+  }
+
   /* ---------------- views ---------------- */
   var appEl = null;
 
@@ -477,7 +623,7 @@
     var lastInfo = last ? LESSONS[last] : null;
     var html = topbar('扑克学院', false) +
       '<div class="wrap">' +
-      '<div class="hero"><div class="kicker">26 课 · 每天 10 分钟</div><h1>把扑克打明白</h1><p>从底池赔率到 GTO，一节一节来。</p></div>' +
+      '<div class="hero"><div class="kicker">' + TOTAL_LESSONS + ' 课 · ' + simStats().total + ' 场模拟牌局 · 每天 10 分钟</div><h1>把扑克打明白</h1><p>从底池赔率到 GTO，一节一节来。文中的数字点一下就能看计算过程。</p></div>' +
       '<button class="continue" data-go="lesson" data-id="' + (last || '') + '">' +
       ringHtml(done, TOTAL_LESSONS) +
       '<div class="txt"><div class="eyebrow">' + (done ? '继续学习' : '从第 1 课开始') + '</div>' +
@@ -535,6 +681,7 @@
       '<div class="content">' + renderContent(l.content) + '</div>' +
       '<div data-widget></div>' +
       '<div class="quiz-block"><div class="qh">小练习 · ' + l.quiz.length + ' 题</div><div data-quiz></div></div>' +
+      '<div data-sim></div>' +
       '<div class="lesson-nav">' +
       (prev ? '<button class="btn" data-go="lesson" data-id="' + prev + '">上一课</button>' : '') +
       '<button class="btn primary" data-next>' + (next ? '完成并学下一课' : '完成本课') + '</button>' +
@@ -563,6 +710,9 @@
       });
       quizBox.appendChild(card);
     });
+    var simEl = $('[data-sim]', appEl);
+    if (simEl) { var simW = mountSim(l); if (simW) simEl.appendChild(simW); }
+
     var nextBtn = $('[data-next]', appEl);
     if (nextBtn) nextBtn.addEventListener('click', function () {
       markDone(lid);
@@ -630,6 +780,7 @@
       '<div class="stat"><small>正确率</small><b>' + (st.acc === null ? '—' : Math.round(st.acc * 100) + '<span>%</span>') + '</b></div>' +
       '<div class="stat"><small>连续学习</small><b>' + streakDays() + '<span>天</span></b></div>' +
       '<div class="stat"><small>今日学习</small><b>' + todayMinutes() + '<span>分钟</span></b></div>' +
+      '<div class="stat"><small>模拟牌局</small><b>' + simStats().done + '<span>/ ' + simStats().total + ' 局</span></b></div>' +
       '</div>' +
       '<div class="section-title"><h2>数据</h2></div>' +
       '<button class="row-btn" data-export>导出学习记录 <span class="sub">JSON 备份</span></button>' +
@@ -658,7 +809,7 @@
         try {
           var d = JSON.parse(rd.result);
           if (!d || typeof d !== 'object' || !d.lessons) throw new Error('bad');
-          state = d; state.quiz = state.quiz || {}; state.days = state.days || {}; state.lessons = state.lessons || {};
+          state = d; state.quiz = state.quiz || {}; state.days = state.days || {}; state.lessons = state.lessons || {}; state.sims = state.sims || {};
           saveNow(); toast('已导入，进度已恢复'); render();
         } catch (err) { toast('文件不对，导入失败'); }
       };
@@ -708,6 +859,7 @@
 
   function init() {
     appEl = $('#app');
+    bindCalcSheets();
     render();
     window.addEventListener('hashchange', function () {
       if (lessonTimer) { clearInterval(lessonTimer); lessonTimer = null; }
