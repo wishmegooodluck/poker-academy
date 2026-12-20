@@ -155,17 +155,64 @@
   }
 
   /* ---------------- content renderer ---------------- */
+  /* 公式块：每一行/每一步各占一行；以 = → + 开头的行识别为“上一步的延续”，缩进显示 */
+  function fContLine(t) {
+    return '<div class="f-line cont"><span class="f-arrow">' + esc(t.charAt(0)) + '</span><span class="f-body">' +
+      md(t.slice(1).replace(/^\s+/, '').replace(/\s{2,}/g, ' ')) + '</span></div>';
+  }
+  function renderFormula(v) {
+    var lines = String(v).split('\n');
+    var html = '<div class="formula">';
+    lines.forEach(function (raw) {
+      var line = raw.replace(/\s+$/, '');
+      if (!line.trim()) { html += '<div class="f-gap"></div>'; return; }
+      var t = line.replace(/^\s+/, '');
+      if (/^([=→+←])/.test(t)) { html += fContLine(t); return; }
+      var rawSegs = t.split(/\s{2,}/).map(function (x) { return x.trim(); }).filter(Boolean);
+      var segs = [];
+      for (var si = 0; si < rawSegs.length; si++) {
+        if (/^([=→+←])$/.test(rawSegs[si]) && si + 1 < rawSegs.length) { segs.push(rawSegs[si] + ' ' + rawSegs[si + 1]); si++; }
+        else segs.push(rawSegs[si]);
+      }
+      var main = segs.shift() || '';
+      var keyLike = main.length <= 14 && main.indexOf('=') < 0 && main.indexOf('：') < 0;
+      var tails = [], arrows = [], hitArrow = false;
+      segs.forEach(function (x) {
+        if (/^([=→+←])/.test(x)) { hitArrow = true; arrows.push(x); return; }
+        if (hitArrow) arrows.push(x); else tails.push(x);
+      });
+      var inner;
+      if (keyLike && !tails.length && arrows.length) {
+        inner = '<span class="f-key">' + md(main) + '</span><span class="f-expr">' + md(arrows.shift()) + '</span>';
+      } else if (keyLike && tails.length) {
+        inner = '<span class="f-key">' + md(main) + '</span><span class="f-expr">' + tails.map(md).join(' ') + '</span>';
+      } else {
+        inner = '<span class="f-expr">' + md(main) + '</span>' + tails.map(function (x) { return '<span class="f-tail">' + md(x) + '</span>'; }).join('');
+      }
+      html += '<div class="f-line">' + inner + '</div>';
+      // 同一行里以 → / = 开头的后续片段，各占一行（缩进）
+      if (arrows.length) {
+        arrows.forEach(function (a, i) {
+          if (/^([=→+←])/.test(a)) html += fContLine(a);
+          else if (i > 0) html += '<div class="f-line cont"><span class="f-body">' + md(a) + '</span></div>';
+        });
+      }
+    });
+    return html + '</div>';
+  }
   function renderContent(blocks) {
     var html = '';
     blocks.forEach(function (b) {
       var t = b[0], v = b[1];
       if (t === 'p') html += '<p>' + md(v) + '</p>';
       else if (t === 'h') html += '<h3>' + md(v) + '</h3>';
-      else if (t === 'f') html += '<div class="formula">' + md(v) + '</div>';
+      else if (t === 'f') html += renderFormula(v);
       else if (t === 'note') html += '<div class="note">' + md(v) + '</div>';
       else if (t === 'ul') html += '<ul>' + v.map(function (x) { return '<li>' + md(x) + '</li>'; }).join('') + '</ul>';
       else if (t === 'table') {
-        html += '<div class="table-wrap"><table class="tbl">';
+        var cols = 0;
+        v.forEach(function (row) { var n = row.split('|').length; if (n > cols) cols = n; });
+        html += '<div class="table-wrap' + (cols >= 4 ? ' wide' : '') + '"><table class="tbl">';
         v.forEach(function (row) {
           html += '<tr>' + row.split('|').map(function (c) { return '<td>' + md(c.trim()) + '</td>'; }).join('') + '</tr>';
         });
