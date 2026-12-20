@@ -1,5 +1,5 @@
 /* 扑克学院 service worker — 缓存优先，离线可用 */
-const CACHE = 'pokeracademy-v5';
+const CACHE = 'pokeracademy-v6';
 const ASSETS = [
   './',
   './index.html',
@@ -8,6 +8,7 @@ const ASSETS = [
   './data-a.js',
   './data-b.js',
   './data-c.js',
+  './data-d.js',
   './sims.js',
   './app.js',
   './manifest.webmanifest',
