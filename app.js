@@ -600,9 +600,11 @@
           var isLast = idx === total - 1;
           fb.innerHTML = '<div class="sim-verdict ' + cls + '"><div class="sim-vt">' + label + '</div>' +
             '<div class="sim-why">' + md(o.why) + '</div>' +
-            (isLast ? '' : '<button class="btn primary sm" data-sim-next>下一步 →</button>') + '</div>';
+            '<button class="btn primary sm" data-sim-next>' + (isLast ? '看结算 →' : '下一步 →') + '</button></div>';
           var nb = $('[data-sim-next]', fb);
-          if (nb) nb.addEventListener('click', function () { idx++; renderStep(); });
+          if (nb) nb.addEventListener('click', function () {
+            if (isLast) showSummary(); else { idx++; renderStep(); }
+          });
           if (isLast) {
             // 记录完成成绩（取历史最好）
             var prev = (state.sims && state.sims[lesson.id]) || null;
@@ -610,7 +612,6 @@
             state.sims = state.sims || {};
             state.sims[lesson.id] = rec;
             save();
-            setTimeout(function () { showSummary(); }, 400);
           }
         });
         optsBox.appendChild(b);
