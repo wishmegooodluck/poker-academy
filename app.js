@@ -312,7 +312,7 @@
   RANGE_POS.forEach(function (p) {
     var set = {}; RANGES[p].forEach(function (h) { set[h] = true; });
     var combos = 0;
-    RANGES[p].forEach(function (h) { combos += h.length === 2 ? 6 : (h[2] === 's' ? 4 : 12); });
+    Object.keys(set).forEach(function (h) { combos += h.length === 2 ? 6 : (h[2] === 's' ? 4 : 12); });
     RANGE_PCT[p] = { pct: combos / 1326, combos: combos, set: set };
   });
 
@@ -322,17 +322,87 @@
     return RANKS[c] + RANKS[r] + 'o';
   }
 
+  /* ---------- 互动计算器：每个输出都带推导 ---------- */
+  function wfmt(x) {
+    var r = Math.round(x * 100) / 100;
+    return String(r);
+  }
+  function wpc(x) {
+    var s = (x * 100).toFixed(2);
+    s = s.replace(/0+$/, '').replace(/\.$/, '');
+    return s + '%';
+  }
+  /* 权益的来源：听牌用 outs 精确算；成牌用课程里的“经验档位”（明确标注不是公式）；最后才允许手动 */
+  var EQ_PRESETS = [
+    { k: 'gutshot', t: '卡顺 4 outs', outs: 4 },
+    { k: 'oesd', t: '两头顺 8 outs', outs: 8 },
+    { k: 'flush', t: '同花 9 outs', outs: 9 },
+    { k: 'combo', t: '组合听牌 15 outs', outs: 15 },
+    { k: 'tptk', t: '顶对（经验档位）', eq: 0.70, note: '经验档位，不是公式：顶对顶踢 vs 对手下注范围通常约 65~75%（见模块 7 第四节「经验胜率」表）。' },
+    { k: 'second', t: '中对（经验档位）', eq: 0.50, note: '经验档位，不是公式：中对（第二对）vs 1/3~1/2 池下注范围通常约 45~55%（见模块 7 第四节「经验胜率」表）。' },
+    { k: 'manual', t: '手动输入' }
+  ];
+  function eqTwoCards(o) { return 1 - ((47 - o) / 47) * ((46 - o) / 46); }
+  function eqOneCard(o) { return o / 46; }
+  function eqPresetNote(p, e) {
+    if (p.outs) {
+      var o = p.outs;
+      return '权益从哪来：翻牌圈 ' + o + ' 张 outs，两张牌未发 → 1 − (47−' + o + ')/47 × (46−' + o + ')/46 = 1 − ' +
+        num((47 - o) / 47, 4) + ' × ' + num((46 - o) / 46, 4) + ' = ' + pct(e) +
+        '（心算用 2-4 法则：' + o + ' × 4 = ' + (o * 4) + '%）。';
+    }
+    if (p.eq !== undefined) return p.note;
+    return '手动值 ' + pct(e, 0) + '：只用于“如果胜率是 X”的敏感性分析；真实牌桌上请用 outs × 2/4 或经验档位估。';
+  }
+  function mountEqPicker(root, onChange) {
+    var chipsBox = $('[data-eqchips]', root), field = $('[data-eqfield]', root);
+    var slider = $('[data-eq]', root), sv = $('[data-eqv]', root), note = $('[data-eqnote]', root);
+    var cur = 'flush';
+    function paint() {
+      $$('.chip', chipsBox).forEach(function (c) { c.classList.toggle('on', c.getAttribute('data-k') === cur); });
+      var p = EQ_PRESETS.filter(function (x) { return x.k === cur; })[0];
+      var e;
+      if (cur === 'manual') {
+        field.style.display = '';
+        e = (parseInt(slider.value, 10) || 0) / 100;
+      } else {
+        field.style.display = 'none';
+        e = p.outs ? eqTwoCards(p.outs) : p.eq;
+        slider.value = Math.round(e * 100);
+      }
+      sv.textContent = Math.round(e * 100) + '%';
+      note.textContent = eqPresetNote(p, e);
+      return e;
+    }
+    EQ_PRESETS.forEach(function (p) {
+      var b = el('<button class="chip" data-k="' + p.k + '">' + p.t + '</button>');
+      b.addEventListener('click', function () { cur = p.k; onChange(); });
+      chipsBox.appendChild(b);
+    });
+    slider.addEventListener('input', function () { if (cur === 'manual') onChange(); });
+    return { eq: paint };
+  }
+  function sizeChips(box, P, B) {
+    [[0.333, '1/3 池'], [0.5, '1/2 池'], [0.667, '2/3 池'], [1, '1 池'], [1.5, '1.5 池'], [2, '2 池']].forEach(function (x) {
+      var b = el('<button class="chip">' + x[1] + '</button>');
+      b.addEventListener('click', function () { B.value = Math.round(parseFloat(P.value || 0) * x[0]); B.dispatchEvent(new Event('input')); });
+      box.appendChild(b);
+    });
+  }
+
   function makeRangeWidget(cfg) {
     var mode = cfg.mode || 'open';
     var wrap = el('<div class="widget"><div class="w-head"><div class="w-title">' +
       (mode === 'explore' ? '起手牌网格 · 点一格看详情' : '开池范围网格 · 切换位置') +
       '</div><div class="w-title" data-pct></div></div>' +
+      '<div class="w-sub">右上角的百分比和组合数不是给定的，是按每个格子的组合数加出来的，推导写在网格下面。</div>' +
       '<div class="chips" data-tabs></div>' +
       '<div class="range-grid" data-grid></div>' +
-      '<div class="range-pick" data-pick></div>' +
+      '<div class="w-deriv" data-bd>—</div>' +
+      '<div class="range-pick" data-pick>点任意一格，看这手牌有多少种组合。</div>' +
       '<div class="rg-legend"><span><i style="background:var(--accent-fill)"></i>开池加注</span><span><i style="background:var(--bg-3)"></i>弃牌</span></div>' +
       '</div>');
-    var tabs = $('[data-tabs]', wrap), grid = $('[data-grid]', wrap), pick = $('[data-pick]', wrap), pctEl = $('[data-pct]', wrap);
+    var tabs = $('[data-tabs]', wrap), grid = $('[data-grid]', wrap), pick = $('[data-pick]', wrap), pctEl = $('[data-pct]', wrap), bdEl = $('[data-bd]', wrap);
     var cur = mode === 'explore' ? null : 'UTG';
 
     if (mode === 'explore') tabs.style.display = 'none';
@@ -342,16 +412,34 @@
       RANGE_POS.forEach(function (p) {
         var b = el('<button class="chip' + (p === cur ? ' on' : '') + '">' + p + '</button>');
         b.addEventListener('click', function () {
-          cur = p; tabs.innerHTML = ''; buildTabs(); buildGrid(); pick.textContent = '';
+          cur = p; tabs.innerHTML = ''; buildTabs(); buildGrid(); pick.textContent = '点任意一格，看这手牌有多少种组合。';
         });
         tabs.appendChild(b);
       });
+    }
+
+    function breakdown(p) {
+      var b = { pair: 0, suited: 0, off: 0, n: 0 };
+      Object.keys(RANGE_PCT[p].set).forEach(function (h) {
+        b.n++;
+        if (h.length === 2) b.pair += 6;
+        else if (h.charAt(2) === 's') b.suited += 4;
+        else b.off += 12;
+      });
+      return b;
     }
 
     function buildGrid() {
       grid.innerHTML = '';
       var info = cur ? RANGE_PCT[cur] : null;
       pctEl.textContent = info ? (num(info.pct * 100, 1) + '% · ' + info.combos + ' 组合') : '';
+      if (info) {
+        var bd = breakdown(cur);
+        bdEl.style.display = '';
+        bdEl.textContent = '推导：对子格每格 6 种组合（C(4,2) = 4×3÷2）、同花格 4 种（4 个花色）、非同花格 12 种（4×3）。' +
+          cur + ' 共 ' + bd.n + ' 格 → 对子 ' + bd.pair + ' + 同花 ' + bd.suited + ' + 非同花 ' + bd.off + ' = ' + info.combos +
+          ' 组合；' + info.combos + ' ÷ 1326（全部起手牌组合数）= ' + num(info.pct * 100, 1) + '%。';
+      } else { bdEl.style.display = 'none'; }
       for (var r = 0; r < 13; r++) {
         for (var c = 0; c < 13; c++) {
           var h = handAt(r, c);
@@ -366,8 +454,9 @@
       var isPair = h.length === 2;
       var suited = h.charAt(2) === 's';
       var combos = isPair ? 6 : (suited ? 4 : 12);
+      var why = isPair ? 'C(4,2) = 4×3÷2 = 6' : (suited ? '4 个花色 = 4' : '4×3 = 12（第 1 张 4 种花色 × 第 2 张剩 3 种）');
       var inRange = cur && RANGE_PCT[cur].set[h];
-      pick.innerHTML = '<b>' + h + '</b> · ' + (isPair ? '对子' : (suited ? '同花' : '非同花')) + ' · ' + combos + ' 种组合' +
+      pick.innerHTML = '<b>' + h + '</b> · ' + (isPair ? '对子' : (suited ? '同花' : '非同花')) + ' · ' + combos + ' 种组合（' + why + '）' +
         (cur ? (' · ' + cur + (inRange ? ' 开池' : ' 不入开池范围')) : '');
     }
     buildTabs();
@@ -379,63 +468,92 @@
   function makePotOddsWidget() {
     var w = el('<div class="widget">' +
       '<div class="w-head"><div class="w-title">底池赔率计算器</div></div>' +
+      '<div class="w-sub">改底池 P、下注 B，或换一手牌：下面每个数字都写出当下的算式。</div>' +
       '<div class="field"><label>底池 P（对手下注前）</label><input type="number" inputmode="decimal" min="0" step="1" value="100" data-p></div>' +
       '<div class="field"><label>对手下注 B</label><input type="number" inputmode="decimal" min="0" step="1" value="50" data-b></div>' +
       '<div class="chips" data-chips></div>' +
-      '<div class="field"><label>你的权益</label><input type="range" min="0" max="100" step="1" value="30" data-eq><b data-eqv style="width:52px;text-align:right">30%</b></div>' +
-      '<div class="out-grid">' +
-      '<div class="out"><small>必需权益 eq*</small><b data-eqs>—</b></div>' +
-      '<div class="out"><small>跟注 EV</small><b data-ev>—</b></div>' +
-      '<div class="out"><small>底池赔率比值</small><b data-odds style="font-size:16px">—</b></div>' +
-      '<div class="out"><small>跟注后底池</small><b data-be style="font-size:16px">—</b></div>' +
+      '<div class="w-lab">你的权益 eq 从哪来？（默认：同花听牌 9 outs）</div>' +
+      '<div class="chips" data-eqchips></div>' +
+      '<div class="field" data-eqfield><label>手动权益</label><input type="range" min="0" max="100" step="1" value="35" data-eq><b data-eqv style="width:52px;text-align:right">35%</b></div>' +
+      '<div class="w-deriv" data-eqnote>—</div>' +
+      '<div class="out-grid one">' +
+      '<div class="out"><small>必需权益 eq*</small><b data-eqs>—</b><span class="out-f" data-eqs-f>—</span></div>' +
+      '<div class="out"><small>跟注后最终底池</small><b data-be style="font-size:18px">—</b><span class="out-f" data-be-f>—</span></div>' +
+      '<div class="out"><small>跟注 EV（弃牌 = 0）</small><b data-ev>—</b><span class="out-f" data-ev-f>—</span></div>' +
+      '<div class="out"><small>底池赔率比值 B : (P + B)</small><b data-odds style="font-size:18px">—</b><span class="out-f" data-odds-f>—</span></div>' +
       '<div class="out verdict" data-v>—</div>' +
       '</div></div>');
-    var P = $('[data-p]', w), B = $('[data-b]', w), eq = $('[data-eq]', w), eqv = $('[data-eqv]', w);
-    var chips = $('[data-chips]', w);
-    [[0.333, '1/3 池'], [0.5, '1/2 池'], [0.667, '2/3 池'], [1, '1 池'], [1.5, '1.5 池'], [2, '2 池']].forEach(function (x) {
-      var b = el('<button class="chip">' + x[1] + '</button>');
-      b.addEventListener('click', function () { B.value = Math.round(parseFloat(P.value || 0) * x[0]); update(); });
-      chips.appendChild(b);
-    });
+    var P = $('[data-p]', w), B = $('[data-b]', w);
+    sizeChips($('[data-chips]', w), P, B);
+    var picker = mountEqPicker(w, update);
     function update() {
-      var p = Math.max(0, parseFloat(P.value) || 0), b = Math.max(0, parseFloat(B.value) || 0), e = (parseInt(eq.value, 10) || 0) / 100;
-      eqv.textContent = Math.round(e * 100) + '%';
+      var p = Math.max(0, parseFloat(P.value) || 0), b = Math.max(0, parseFloat(B.value) || 0);
+      var e = picker.eq();
       var eqs = b / (p + 2 * b), ev = e * (p + 2 * b) - b;
-      $('[data-eqs]', w).textContent = pct(eqs);
-      $('[data-ev]', w).textContent = (ev >= 0 ? '+' : '') + num(ev, 1);
+      $('[data-eqs]', w).textContent = b > 0 ? pct(eqs) : '—';
+      $('[data-eqs-f]', w).textContent = b > 0
+        ? ('= B ÷ (P + 2B) = ' + wfmt(b) + ' ÷ (' + wfmt(p) + ' + 2×' + wfmt(b) + ') = ' + wfmt(b) + ' ÷ ' + wfmt(p + 2 * b) + ' = ' + pct(eqs))
+        : '先输入对手下注 B';
+      $('[data-be]', w).textContent = (p > 0 || b > 0) ? wfmt(p + 2 * b) : '—';
+      $('[data-be-f]', w).textContent = '= P + 2B = ' + wfmt(p) + ' + 2×' + wfmt(b) + ' = ' + wfmt(p + 2 * b) + '（底池 P + 对手下注 B + 你跟注 B）';
+      $('[data-ev]', w).textContent = b > 0 ? ((ev >= 0 ? '+' : '') + num(ev, 1)) : '—';
+      $('[data-ev-f]', w).textContent = b > 0
+        ? ('= eq × (P + 2B) − B = ' + wpc(e) + ' × ' + wfmt(p + 2 * b) + ' − ' + wfmt(b) + ' = ' + num(e * (p + 2 * b), 1) + ' − ' + wfmt(b) + ' = ' + (ev >= 0 ? '+' : '') + num(ev, 1))
+        : '—';
       $('[data-odds]', w).textContent = b > 0 ? ('1 : ' + num((p + b) / b, 2)) : '—';
-      $('[data-be]', w).textContent = p > 0 || b > 0 ? num(p + 2 * b, 0) : '—';
+      $('[data-odds-f]', w).textContent = b > 0 ? ('= B : (P + B) = ' + wfmt(b) + ' : ' + wfmt(p + b) + '（用 B 去赢 P + B）') : '—';
       var v = $('[data-v]', w);
+      var diff = Math.abs(e - eqs) * 100;
       if (b <= 0) { v.className = 'out verdict'; v.textContent = '输入下注额'; }
-      else if (e > eqs + 0.001) { v.className = 'out verdict call'; v.textContent = '权益 ' + pct(e, 0) + ' > 门槛 ' + pct(eqs) + ' → 跟注（+EV）'; }
-      else if (e < eqs - 0.001) { v.className = 'out verdict fold'; v.textContent = '权益 ' + pct(e, 0) + ' < 门槛 ' + pct(eqs) + ' → 弃牌（-EV）'; }
+      else if (e > eqs + 0.001) { v.className = 'out verdict call'; v.textContent = '权益 ' + pct(e) + ' > 门槛 ' + pct(eqs) + '（高 ' + num(diff, 1) + ' 个百分点）→ 跟注（+EV）'; }
+      else if (e < eqs - 0.001) { v.className = 'out verdict fold'; v.textContent = '权益 ' + pct(e) + ' < 门槛 ' + pct(eqs) + '（差 ' + num(diff, 1) + ' 个百分点）→ 弃牌（-EV）'; }
       else { v.className = 'out verdict call'; v.textContent = '权益 = 门槛 → 刚好盈亏平衡，可混合'; }
     }
-    [P, B, eq].forEach(function (x) { x.addEventListener('input', update); });
+    [P, B].forEach(function (x) { x.addEventListener('input', update); });
     update();
     return w;
   }
 
   function makeEvWidget() {
     var w = el('<div class="widget">' +
-      '<div class="w-head"><div class="w-title">EV 计算器</div></div>' +
-      '<div class="field"><label>底池 P</label><input type="number" inputmode="decimal" min="0" value="100" data-p></div>' +
+      '<div class="w-head"><div class="w-title">EV 计算器（跟注 vs 弃牌）</div></div>' +
+      '<div class="w-sub">弃牌的 EV 规定为 0。跟注 EV 为正才值得跟；下面把“赢的部分”和“输的部分”分开算。</div>' +
+      '<div class="field"><label>底池 P（对手下注前）</label><input type="number" inputmode="decimal" min="0" value="100" data-p></div>' +
       '<div class="field"><label>对手下注 B</label><input type="number" inputmode="decimal" min="0" value="50" data-b></div>' +
-      '<div class="field"><label>你的权益 eq</label><input type="range" min="0" max="100" step="1" value="30" data-eq><b data-eqv style="width:52px;text-align:right">30%</b></div>' +
-      '<div class="formula" data-f style="font-size:13px"></div>' +
-      '<div class="out-grid"><div class="out verdict" data-v>—</div></div>' +
-      '</div>');
-    var P = $('[data-p]', w), B = $('[data-b]', w), eq = $('[data-eq]', w), eqv = $('[data-eqv]', w);
+      '<div class="w-lab">你的权益 eq 从哪来？（默认：同花听牌 9 outs）</div>' +
+      '<div class="chips" data-eqchips></div>' +
+      '<div class="field" data-eqfield><label>手动权益</label><input type="range" min="0" max="100" step="1" value="35" data-eq><b data-eqv style="width:52px;text-align:right">35%</b></div>' +
+      '<div class="w-deriv" data-eqnote>—</div>' +
+      '<div class="out-grid one">' +
+      '<div class="out"><small>跟注 EV（弃牌 = 0）</small><b data-ev>—</b></div>' +
+      '<div class="out"><small>盈亏平衡权益 eq*</small><b data-eqs>—</b><span class="out-f" data-eqs-f>—</span></div>' +
+      '<div class="out"><small>逐步算式</small><span class="out-f" data-f style="font-size:12.5px;color:var(--text)">—</span></div>' +
+      '<div class="out verdict" data-v>—</div>' +
+      '</div></div>');
+    var P = $('[data-p]', w), B = $('[data-b]', w);
+    var picker = mountEqPicker(w, update);
     function update() {
-      var p = Math.max(0, parseFloat(P.value) || 0), b = Math.max(0, parseFloat(B.value) || 0), e = (parseInt(eq.value, 10) || 0) / 100;
-      eqv.textContent = Math.round(e * 100) + '%';
-      var win = p + b, lose = b, ev = e * win - (1 - e) * lose;
-      $('[data-f]', w).textContent = 'EV = ' + num(e, 2) + ' × ' + num(win, 1) + ' − ' + num(1 - e, 2) + ' × ' + num(lose, 1) + ' = ' + (ev >= 0 ? '+' : '') + num(ev, 1);
+      var p = Math.max(0, parseFloat(P.value) || 0), b = Math.max(0, parseFloat(B.value) || 0);
+      var e = picker.eq();
+      var win = e * (p + b), lose = (1 - e) * b, ev = win - lose;
+      var eqs = b > 0 ? b / (p + 2 * b) : 0;
+      var sg = function (x) { return (x >= 0 ? '+' : '') + num(x, 1); };
+      $('[data-ev]', w).textContent = sg(ev);
+      $('[data-eqs]', w).textContent = b > 0 ? pct(eqs) : '—';
+      $('[data-eqs-f]', w).textContent = b > 0
+        ? ('= B ÷ (P + 2B) = ' + wfmt(b) + ' ÷ (' + wfmt(p) + ' + 2×' + wfmt(b) + ') = ' + wfmt(b) + ' ÷ ' + wfmt(p + 2 * b) + ' = ' + pct(eqs))
+        : '—';
+      $('[data-f]', w).innerHTML =
+        '① 赢的部分 = eq × (P + B) = ' + wpc(e) + ' × (' + wfmt(p) + ' + ' + wfmt(b) + ') = ' + num(win, 1) + '<br>' +
+        '② 输的部分 = (1 − eq) × B = ' + wpc(1 - e) + ' × ' + wfmt(b) + ' = ' + num(lose, 1) + '<br>' +
+        '③ 跟注 EV = ① − ② = ' + num(win, 1) + ' − ' + num(lose, 1) + ' = ' + sg(ev) + '<br>' +
+        '④ 对照：弃牌 EV = 0；门槛 eq* = ' + pct(eqs) + '，你的权益 ' + pct(e) +
+        (e > eqs ? ' 高于门槛 → 正 EV' : (e < eqs ? ' 低于门槛 → 负 EV' : ' 等于门槛 → EV = 0'));
       var v = $('[data-v]', w);
-      v.className = 'out verdict ' + (ev > 0 ? 'call' : (ev < 0 ? 'fold' : ''));
-      v.textContent = ev > 0.001 ? 'EV 为正 → 跟注比弃牌好' : (ev < -0.001 ? 'EV 为负 → 弃牌' : 'EV = 0 → 盈亏平衡');
+      v.className = 'out verdict ' + (ev > 0.001 ? 'call' : (ev < -0.001 ? 'fold' : ''));
+      v.textContent = ev > 0.001 ? 'EV ' + sg(ev) + ' > 0 → 跟注比弃牌好 ' + num(ev, 1) + ' 筹码' : (ev < -0.001 ? 'EV ' + sg(ev) + ' < 0 → 弃牌比跟注好 ' + num(-ev, 1) + ' 筹码' : 'EV = 0 → 跟注与弃牌一样');
     }
-    [P, B, eq].forEach(function (x) { x.addEventListener('input', update); });
+    [P, B].forEach(function (x) { x.addEventListener('input', update); });
     update();
     return w;
   }
@@ -443,26 +561,33 @@
   function makeOutsWidget() {
     var w = el('<div class="widget">' +
       '<div class="w-head"><div class="w-title">outs → 权益（2-4 法则）</div></div>' +
+      '<div class="w-sub">拖动 outs，看估算与精确值各自怎么算出来。</div>' +
       '<div class="field"><label>outs 数量</label><input type="range" min="1" max="21" step="1" value="9" data-o><b data-ov style="width:44px;text-align:right">9</b></div>' +
       '<div class="chips" data-chips><button class="chip on" data-two="1">两张牌未发（翻牌圈）</button><button class="chip" data-two="0">一张牌未发（转牌圈）</button></div>' +
-      '<div class="out-grid">' +
-      '<div class="out"><small>2-4 法则估算</small><b data-est>—</b></div>' +
-      '<div class="out"><small>精确概率</small><b data-ex>—</b></div>' +
-      '<div class="out"><small>底池 100 时最多能跟</small><b data-max>—</b></div>' +
-      '<div class="out"><small>说明</small><b style="font-size:13px;font-weight:500" data-note>—</b></div>' +
-      '</div></div>');
+      '<div class="out-grid one">' +
+      '<div class="out"><small>2-4 法则估算</small><b data-est>—</b><span class="out-f" data-est-f>—</span></div>' +
+      '<div class="out"><small>精确概率</small><b data-ex>—</b><span class="out-f" data-ex-f>—</span></div>' +
+      '<div class="out"><small>底池 100 时，对手下注多少以内值得跟</small><b data-max>—</b><span class="out-f" data-max-f>—</span></div>' +
+      '</div>' +
+      '<div class="w-deriv" data-note>—</div></div>');
     var oSlider = $('[data-o]', w), oVal = $('[data-ov]', w), two = true;
     function update() {
       var o = parseInt(oSlider.value, 10) || 0; oVal.textContent = o;
-      var exact;
-      if (two) exact = 1 - ((47 - o) / 47) * ((46 - o) / 46);
-      else exact = o / 47;
+      var exact = two ? eqTwoCards(o) : eqOneCard(o);
       var est = two ? Math.min(100, o * 4) : Math.min(100, o * 2);
       $('[data-est]', w).textContent = est + '%';
+      $('[data-est-f]', w).textContent = two ? ('= outs × 4 = ' + o + ' × 4 = ' + est + '%') : ('= outs × 2 = ' + o + ' × 2 = ' + est + '%');
       $('[data-ex]', w).textContent = pct(exact);
+      $('[data-ex-f]', w).textContent = two
+        ? ('= 1 − (47−' + o + ')/47 × (46−' + o + ')/46 = 1 − ' + num((47 - o) / 47, 4) + ' × ' + num((46 - o) / 46, 4) + ' = ' + pct(exact))
+        : ('= outs ÷ 46 = ' + o + ' ÷ 46 = ' + pct(exact));
       var maxB = exact < 0.5 ? (exact * 100 / (1 - 2 * exact)) : null;
-      $('[data-max]', w).textContent = maxB === null ? '任意' : '约 ' + num(maxB, 0);
-      $('[data-note]', w).textContent = two ? '两张牌未发用 ×4' : '一张牌未发用 ×2';
+      $('[data-max]', w).textContent = maxB === null ? '任意' : ('约 ' + num(maxB, 0));
+      $('[data-max-f]', w).textContent = maxB === null
+        ? ('B ÷ (100 + 2B) 永远小于 50%，而你的权益 ' + pct(exact) + ' ≥ 50% → 对手下多少都能跟')
+        : ('令 B ÷ (100 + 2B) = ' + pct(exact) + ' → B = 100 × ' + num(exact, 3) + ' ÷ (1 − 2×' + num(exact, 3) + ') ≈ ' + num(maxB, 0));
+      $('[data-note]', w).textContent = '为什么是 47 和 46：翻牌后未知牌 = 52 − 2（手牌）− 3（公共牌）= 47 张；转牌发出后剩 46 张。' +
+        '2-4 法则是线性近似：每张未发牌约 2%；outs 越多，×4 高估越多（精确式里有二阶项）。';
       $$('[data-chips] .chip', w).forEach(function (c) { c.classList.toggle('on', (c.getAttribute('data-two') === '1') === two); });
     }
     oSlider.addEventListener('input', update);
@@ -476,29 +601,34 @@
   function makeMdfWidget() {
     var w = el('<div class="widget">' +
       '<div class="w-head"><div class="w-title">MDF / Alpha 计算器</div></div>' +
+      '<div class="w-sub">四个数来自同一次下注（底池 P、下注 B）。每个结果下面都写着代入过程。</div>' +
       '<div class="field"><label>底池 P</label><input type="number" inputmode="decimal" min="0" value="100" data-p></div>' +
       '<div class="field"><label>对手下注 B</label><input type="number" inputmode="decimal" min="0" value="50" data-b></div>' +
       '<div class="chips" data-chips></div>' +
-      '<div class="out-grid">' +
-      '<div class="out"><small>Alpha（诈唬盈亏平衡）</small><b data-a>—</b></div>' +
-      '<div class="out"><small>MDF（最低防守频率）</small><b data-m>—</b></div>' +
-      '<div class="out"><small>你的跟注门槛 eq*</small><b data-e>—</b></div>' +
-      '<div class="out"><small>均衡诈唬 : 价值</small><b data-r style="font-size:16px">—</b></div>' +
+      '<div class="out-grid one">' +
+      '<div class="out"><small>Alpha（对手诈唬的盈亏平衡弃牌率）</small><b data-a>—</b><span class="out-f" data-a-f>—</span></div>' +
+      '<div class="out"><small>MDF（你至少要继续的份额）</small><b data-m>—</b><span class="out-f" data-m-f>—</span></div>' +
+      '<div class="out"><small>你的跟注门槛 eq*</small><b data-e>—</b><span class="out-f" data-e-f>—</span></div>' +
+      '<div class="out"><small>均衡 诈唬 : 价值</small><b data-r style="font-size:18px">—</b><span class="out-f" data-r-f>—</span></div>' +
       '</div></div>');
-    var P = $('[data-p]', w), B = $('[data-b]', w), chips = $('[data-chips]', w);
-    [[0.333, '1/3 池'], [0.5, '1/2 池'], [0.667, '2/3 池'], [1, '1 池'], [2, '2 池']].forEach(function (x) {
-      var b = el('<button class="chip">' + x[1] + '</button>');
-      b.addEventListener('click', function () { B.value = Math.round(parseFloat(P.value || 0) * x[0]); update(); });
-      chips.appendChild(b);
-    });
+    var P = $('[data-p]', w), B = $('[data-b]', w);
+    sizeChips($('[data-chips]', w), P, B);
+    function blank() {
+      ['a', 'm', 'e', 'r'].forEach(function (k) { $('[data-' + k + ']', w).textContent = '—'; $('[data-' + k + '-f]', w).textContent = '先输入下注 B'; });
+    }
     function update() {
       var p = Math.max(0, parseFloat(P.value) || 0), b = Math.max(0, parseFloat(B.value) || 0);
-      if (b <= 0) return;
+      if (b <= 0) { blank(); return; }
       var alpha = b / (p + b), mdf = p / (p + b), eqs = b / (p + 2 * b);
       $('[data-a]', w).textContent = pct(alpha);
+      $('[data-a-f]', w).textContent = '= B ÷ (P + B) = ' + wfmt(b) + ' ÷ (' + wfmt(p) + ' + ' + wfmt(b) + ') = ' + wfmt(b) + ' ÷ ' + wfmt(p + b) + ' = ' + pct(alpha);
       $('[data-m]', w).textContent = pct(mdf);
+      $('[data-m-f]', w).textContent = '= 1 − alpha = P ÷ (P + B) = ' + wfmt(p) + ' ÷ ' + wfmt(p + b) + ' = ' + pct(mdf);
       $('[data-e]', w).textContent = pct(eqs);
-      $('[data-r]', w).textContent = '1 : ' + num(1 / alpha, 2);
+      $('[data-e-f]', w).textContent = '= B ÷ (P + 2B) = ' + wfmt(b) + ' ÷ (' + wfmt(p) + ' + 2×' + wfmt(b) + ') = ' + wfmt(b) + ' ÷ ' + wfmt(p + 2 * b) + ' = ' + pct(eqs);
+      var ratio = 1 / alpha;
+      $('[data-r]', w).textContent = '1 : ' + num(ratio, 2);
+      $('[data-r-f]', w).textContent = '诈唬 : 价值 = alpha : 1 → 1 : ' + num(ratio, 2) + '；诈唬占下注范围 = 1 ÷ (1 + ' + num(ratio, 2) + ') = ' + pct(1 / (1 + ratio)) + '（正好等于 eq*）';
     }
     [P, B].forEach(function (x) { x.addEventListener('input', update); });
     update();
@@ -508,16 +638,27 @@
   function makeSprWidget() {
     var w = el('<div class="widget">' +
       '<div class="w-head"><div class="w-title">SPR 计算器</div></div>' +
+      '<div class="w-sub">SPR = 有效筹码 ÷ 当前底池。改数字看它怎么算、落在哪个档位。</div>' +
       '<div class="field"><label>有效筹码（筹码）</label><input type="number" inputmode="decimal" min="0" value="200" data-s></div>' +
       '<div class="field"><label>底池（筹码）</label><input type="number" inputmode="decimal" min="0" value="12" data-p></div>' +
-      '<div class="out-grid"><div class="out"><small>SPR</small><b data-r>—</b></div><div class="out" style="display:flex;align-items:center"><small style="margin:0;color:var(--text-2);font-size:14px" data-note>—</small></div></div>' +
+      '<div class="out-grid one">' +
+      '<div class="out"><small>SPR</small><b data-r>—</b><span class="out-f" data-r-f>—</span></div>' +
+      '<div class="out"><small>落在哪个档位</small><b style="font-size:18px" data-lv>—</b><span class="out-f" data-note>—</span></div>' +
+      '</div>' +
+      '<div class="w-deriv">档位怎么来的：SPR < 3 低（底池相对筹码很大，差不多一条街就打光 → 顶对就够）；3~10 中（约两条街打光 → 两对 / 强牌 + 听牌）；10~20 高（两三条街 → 小对子、同花连张有空间）；> 20 极深（坚果与隐含赔率主导）。</div>' +
       '</div>');
     var S = $('[data-s]', w), P = $('[data-p]', w);
     function update() {
       var s = Math.max(0, parseFloat(S.value) || 0), p = Math.max(0.1, parseFloat(P.value) || 0.1);
       var spr = s / p;
       $('[data-r]', w).textContent = num(spr, 1);
-      var note = spr < 3 ? '低 SPR：顶对就足以打光' : (spr <= 10 ? '中等 SPR：好牌力 + 听牌' : (spr <= 20 ? '高 SPR：小对子/同花连张有空间' : '极深 SPR：坚果与隐含赔率主导'));
+      $('[data-r-f]', w).textContent = '= 有效筹码 ÷ 底池 = ' + wfmt(s) + ' ÷ ' + wfmt(p) + ' = ' + num(spr, 1);
+      var lv, note;
+      if (spr < 3) { lv = '低 SPR（< 3）'; note = '底池 ' + wfmt(p) + '、身后 ' + wfmt(s) + ' = ' + num(spr, 1) + ' 个底池：一次接近底池的下注就能打光 → 顶对顶踢就值得打全下。'; }
+      else if (spr <= 10) { lv = '中 SPR（3~10）'; note = '底池 ' + wfmt(p) + '、身后 ' + wfmt(s) + ' = ' + num(spr, 1) + ' 个底池：大约两条街打光 → 顶对只能打一条街，打全下需要两对以上或强牌 + 好听牌。'; }
+      else if (spr <= 20) { lv = '高 SPR（10~20）'; note = '底池 ' + wfmt(p) + '、身后 ' + wfmt(s) + ' = ' + num(spr, 1) + ' 个底池：要两三条街才能打光 → 小对子、同花连张有便宜看牌的空间；只拿一对打光太贵。'; }
+      else { lv = '极深 SPR（> 20）'; note = '底池 ' + wfmt(p) + '、身后 ' + wfmt(s) + ' = ' + num(spr, 1) + ' 个底池：极深 → 坚果与隐含赔率主导，位置价值最高。'; }
+      $('[data-lv]', w).textContent = lv;
       $('[data-note]', w).textContent = note;
     }
     [S, P].forEach(function (x) { x.addEventListener('input', update); });
